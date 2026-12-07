@@ -12,7 +12,7 @@ export function normalizeFolderPath(folder: string, fallback: string): string {
 
 export function sanitizeSegment(value: string, fallback: string): string {
   const cleaned = value
-    .replace(/[\\/:*?"<>|#^\[\]]+/g, ' ')
+    .replace(/[\\/:*?"<>|#^[\]]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120)

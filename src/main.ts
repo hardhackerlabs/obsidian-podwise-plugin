@@ -31,7 +31,7 @@ export default class PodwisePlugin extends Plugin {
     });
 
     this.addCommand({
-      id: 'podwise-sync-now',
+      id: 'sync-now',
       name: 'Sync now',
       callback: () => {
         void this.syncNow({ notifyIfEmpty: true });
@@ -39,8 +39,8 @@ export default class PodwisePlugin extends Plugin {
     });
 
     this.addCommand({
-      id: 'podwise-connect',
-      name: 'Connect Podwise account',
+      id: 'connect-account',
+      name: 'Connect account',
       callback: () => {
         void this.startBrowserConnect();
       },
@@ -126,9 +126,7 @@ export default class PodwisePlugin extends Plugin {
   }
 
   private refreshSettingTab(): void {
-    if (this.settingTab?.containerEl.isConnected) {
-      this.settingTab.display();
-    }
+    this.settingTab?.update();
   }
 
   async saveSettings(): Promise<void> {

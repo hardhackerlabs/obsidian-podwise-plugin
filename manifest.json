@@ -3,7 +3,7 @@
   "name": "Podwise",
   "version": "0.1.0",
   "minAppVersion": "1.5.0",
-  "description": "Sync podcast summaries, transcripts, mindmaps, and clips from Podwise into your Obsidian vault.",
+  "description": "Sync podcast summaries, transcripts, mindmaps, and clips from Podwise into your vault.",
   "author": "Podwise",
   "authorUrl": "https://podwise.ai",
   "isDesktopOnly": false

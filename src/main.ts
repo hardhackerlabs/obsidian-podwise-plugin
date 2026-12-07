@@ -50,6 +50,36 @@ export default class PodwisePlugin extends Plugin {
       void this.handleAuthCallback(params);
     });
 
+    this.registerEvent(
+      this.app.vault.on('rename', (file, oldPath) => {
+        let changed = false;
+        for (const [key, trackedPath] of Object.entries(this.settings.syncedPaths)) {
+          if (trackedPath === oldPath) {
+            this.settings.syncedPaths[key] = file.path;
+            changed = true;
+          }
+        }
+        if (changed) {
+          void this.saveSettings();
+        }
+      }),
+    );
+
+    this.registerEvent(
+      this.app.vault.on('delete', (file) => {
+        let changed = false;
+        for (const [key, trackedPath] of Object.entries(this.settings.syncedPaths)) {
+          if (trackedPath === file.path) {
+            delete this.settings.syncedPaths[key];
+            changed = true;
+          }
+        }
+        if (changed) {
+          void this.saveSettings();
+        }
+      }),
+    );
+
     this.resetAutoSyncTimer();
 
     if (this.isConnected() && this.settings.syncOnStartup) {
@@ -72,7 +102,14 @@ export default class PodwisePlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const loaded = (await this.loadData()) as Partial<PodwisePluginSettings> | null;
-    this.settings = { ...DEFAULT_SETTINGS, ...(loaded ?? {}) };
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...(loaded ?? {}),
+      syncedPaths:
+        loaded?.syncedPaths != null && typeof loaded.syncedPaths === 'object' && !Array.isArray(loaded.syncedPaths)
+          ? { ...loaded.syncedPaths }
+          : {},
+    };
     const normalizedInterval = normalizeSyncIntervalMinutes(this.settings.syncIntervalMinutes);
     let dirty = false;
     if (this.settings.syncIntervalMinutes !== normalizedInterval) {

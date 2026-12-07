@@ -20,6 +20,10 @@ export function sanitizeSegment(value: string, fallback: string): string {
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
+export function getSyncedPathKey(podwiseType: string, podwiseId: string): string {
+  return `${podwiseType}:${podwiseId}`;
+}
+
 export function resolveNotePath(
   item: Pick<ObsidianSyncPayload, 'itemType' | 'podcastTitle' | 'suggestedFilename' | 'itemId'>,
   settings: Pick<PodwisePluginSettings, 'episodesFolder' | 'clipsFolder' | 'organizeByPodcast'>,

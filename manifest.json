@@ -1,7 +1,7 @@
 {
   "id": "podwise",
   "name": "Podwise",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.5.0",
   "description": "Sync podcast summaries, transcripts, mindmaps, and clips from Podwise into your vault.",
   "author": "Podwise",

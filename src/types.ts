@@ -13,6 +13,7 @@ export interface PodwisePluginSettings {
   webBaseUrl: string;
   lastSyncedAt: string | null;
   connectedVaultName: string | null;
+  syncedPaths: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: PodwisePluginSettings = {
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: PodwisePluginSettings = {
   webBaseUrl: 'https://web.podwise.ai',
   lastSyncedAt: null,
   connectedVaultName: null,
+  syncedPaths: {},
 };
 
 export interface PendingPkceSession {

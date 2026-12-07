@@ -1,5 +1,11 @@
-import { TFile, type App } from 'obsidian';
-import { appendUniqueSuffix, hasMatchingPodwiseFrontmatter, resolveNotePath } from './paths';
+import { TFile, TFolder, type App } from 'obsidian';
+import {
+  appendUniqueSuffix,
+  getSyncedPathKey,
+  hasMatchingPodwiseFrontmatter,
+  normalizeFolderPath,
+  resolveNotePath,
+} from './paths';
 import type { PodwiseApiClient } from './api';
 import type { ObsidianSyncPayload, PodwisePluginSettings } from './types';
 
@@ -20,18 +26,68 @@ async function ensureFolderExists(app: App, folderPath: string): Promise<void> {
   }
 }
 
-function findExistingNoteByPodwiseId(app: App, podwiseId: string, podwiseType: string): TFile | null {
-  for (const file of app.vault.getMarkdownFiles()) {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-    if (
-      frontmatter != null &&
-      String(frontmatter.podwise_id ?? '') === podwiseId &&
-      String(frontmatter.podwise_type ?? '') === podwiseType
-    ) {
-      return file;
+async function fileMatchesPodwiseItem(
+  app: App,
+  file: TFile,
+  podwiseId: string,
+  podwiseType: string,
+): Promise<boolean> {
+  const cachedFrontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+  if (cachedFrontmatter != null) {
+    return (
+      String(cachedFrontmatter.podwise_id ?? '') === podwiseId &&
+      String(cachedFrontmatter.podwise_type ?? '') === podwiseType
+    );
+  }
+  return hasMatchingPodwiseFrontmatter(await app.vault.read(file), podwiseId, podwiseType);
+}
+
+async function findExistingNoteInFolder(
+  app: App,
+  folderPath: string,
+  podwiseId: string,
+  podwiseType: string,
+): Promise<TFile | null> {
+  const root = app.vault.getAbstractFileByPath(folderPath);
+  if (!(root instanceof TFolder)) return null;
+
+  const stack: TFolder[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current == null) continue;
+    for (const child of current.children) {
+      if (child instanceof TFolder) {
+        stack.push(child);
+      } else if (child instanceof TFile && child.extension === 'md') {
+        if (await fileMatchesPodwiseItem(app, child, podwiseId, podwiseType)) {
+          return child;
+        }
+      }
     }
   }
   return null;
+}
+
+async function findExistingNote(
+  app: App,
+  item: ObsidianSyncPayload,
+  settings: PodwisePluginSettings,
+): Promise<TFile | null> {
+  const pathKey = getSyncedPathKey(item.podwiseType, item.podwiseId);
+  const trackedPath = settings.syncedPaths[pathKey];
+  if (trackedPath) {
+    const trackedFile = app.vault.getAbstractFileByPath(trackedPath);
+    if (trackedFile instanceof TFile && (await fileMatchesPodwiseItem(app, trackedFile, item.podwiseId, item.podwiseType))) {
+      return trackedFile;
+    }
+  }
+
+  // 只在插件配置的目标目录内查找，避免枚举整个 vault。
+  const baseFolder =
+    item.itemType === 'clip'
+      ? normalizeFolderPath(settings.clipsFolder, 'Podwise/Clips')
+      : normalizeFolderPath(settings.episodesFolder, 'Podwise');
+  return findExistingNoteInFolder(app, baseFolder, item.podwiseId, item.podwiseType);
 }
 
 async function writePayloadToVault(
@@ -39,31 +95,29 @@ async function writePayloadToVault(
   item: ObsidianSyncPayload,
   settings: PodwisePluginSettings,
 ): Promise<{ filePath: string; action: 'created' | 'updated' }> {
-  const existing = findExistingNoteByPodwiseId(app, item.podwiseId, item.podwiseType);
-  if (existing != null && settings.conflictPolicy === 'update') {
-    await app.vault.modify(existing, item.markdown);
-    return { filePath: existing.path, action: 'updated' };
+  const pathKey = getSyncedPathKey(item.podwiseType, item.podwiseId);
+
+  if (settings.conflictPolicy === 'update') {
+    const existing = await findExistingNote(app, item, settings);
+    if (existing != null) {
+      await app.vault.modify(existing, item.markdown);
+      settings.syncedPaths[pathKey] = existing.path;
+      return { filePath: existing.path, action: 'updated' };
+    }
   }
 
   const { folder, filePath } = resolveNotePath(item, settings);
   await ensureFolderExists(app, folder);
 
   const existingAtPath = app.vault.getAbstractFileByPath(filePath);
-  if (existingAtPath instanceof TFile && settings.conflictPolicy === 'update') {
-    const cachedFrontmatter = app.metadataCache.getFileCache(existingAtPath)?.frontmatter;
-    const matchesCached =
-      cachedFrontmatter != null &&
-      String(cachedFrontmatter.podwise_id ?? '') === item.podwiseId &&
-      String(cachedFrontmatter.podwise_type ?? '') === item.podwiseType;
-    // 元数据缓存尚未建好时直接读 frontmatter 确认归属，绝不覆盖同名但不同 podwise_id 或用户手动笔记。
-    const matchesFile =
-      matchesCached ||
-      (cachedFrontmatter == null &&
-        hasMatchingPodwiseFrontmatter(await app.vault.read(existingAtPath), item.podwiseId, item.podwiseType));
-    if (matchesFile) {
-      await app.vault.modify(existingAtPath, item.markdown);
-      return { filePath: existingAtPath.path, action: 'updated' };
-    }
+  if (
+    existingAtPath instanceof TFile &&
+    settings.conflictPolicy === 'update' &&
+    (await fileMatchesPodwiseItem(app, existingAtPath, item.podwiseId, item.podwiseType))
+  ) {
+    await app.vault.modify(existingAtPath, item.markdown);
+    settings.syncedPaths[pathKey] = existingAtPath.path;
+    return { filePath: existingAtPath.path, action: 'updated' };
   }
 
   const uniquePath = appendUniqueSuffix(
@@ -71,6 +125,7 @@ async function writePayloadToVault(
     (candidate) => app.vault.getAbstractFileByPath(candidate) != null,
   );
   await app.vault.create(uniquePath, item.markdown);
+  settings.syncedPaths[pathKey] = uniquePath;
   return { filePath: uniquePath, action: 'created' };
 }
 

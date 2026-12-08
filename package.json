@@ -1,6 +1,6 @@
 {
   "name": "obsidian-podwise",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Official Obsidian plugin for syncing podcast summaries, mindmaps, transcripts, and clips from Podwise.",
   "main": "main.js",
   "scripts": {

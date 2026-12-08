@@ -150,9 +150,11 @@ export class PodwiseSettingTab extends PluginSettingTab {
                         }
                         button.setDisabled(true);
                         try {
-                          await this.plugin.completePairingCode(this.manualCode, null);
-                          this.manualCode = '';
-                          this.update();
+                          const connected = await this.plugin.completePairingCode(this.manualCode, null);
+                          if (connected) {
+                            this.manualCode = '';
+                            this.update();
+                          }
                         } finally {
                           button.setDisabled(false);
                         }

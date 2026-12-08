@@ -1,12 +1,16 @@
 import { Notice, Plugin, type ObsidianProtocolData } from 'obsidian';
 import { PodwiseApiClient, PodwiseApiError } from './api';
+import {
+  CONNECT_ERROR_NOTICE_DURATION_MS,
+  CONNECT_SUCCESS_NOTICE_DURATION_MS,
+  formatConnectedNotice,
+  resolveAuthCallbackParams,
+} from './auth-callback';
 import { normalizeSyncIntervalMinutes } from './paths';
 import { createPkcePair, generateRandomToken } from './pkce';
 import { PodwiseSettingTab } from './settings';
 import { runPodwiseSync } from './sync';
 import { DEFAULT_SETTINGS, type PendingPkceSession, type PodwisePluginSettings } from './types';
-
-const PKCE_TTL_MS = 15 * 60 * 1000;
 
 export default class PodwisePlugin extends Plugin {
   settings: PodwisePluginSettings = { ...DEFAULT_SETTINGS };
@@ -126,7 +130,13 @@ export default class PodwisePlugin extends Plugin {
   }
 
   private refreshSettingTab(): void {
-    this.settingTab?.update();
+    try {
+      if (typeof this.settingTab?.update === 'function') {
+        this.settingTab.update();
+      }
+    } catch {
+      // Never block pairing completion or notices if the settings tab cannot refresh.
+    }
   }
 
   async saveSettings(): Promise<void> {
@@ -163,26 +173,27 @@ export default class PodwisePlugin extends Plugin {
   }
 
   private async handleAuthCallback(params: ObsidianProtocolData): Promise<void> {
-    const code = typeof params.code === 'string' ? params.code.trim() : '';
-    const state = typeof params.state === 'string' ? params.state.trim() : '';
-    if (!code) {
-      new Notice('Podwise connection failed: missing authorization code.');
-      return;
-    }
-    const pending = this.pendingPkce;
-    if (
-      pending == null ||
-      Date.now() - pending.createdAt > PKCE_TTL_MS ||
-      (state.length > 0 && pending.state !== state)
-    ) {
-      new Notice('Podwise connection expired. Please try connecting again.');
+    const resolved = resolveAuthCallbackParams(params, this.pendingPkce);
+    if (!resolved.ok) {
+      if (resolved.clearPending) {
+        this.pendingPkce = null;
+      }
+      new Notice(resolved.notice, CONNECT_ERROR_NOTICE_DURATION_MS);
       return;
     }
     this.pendingPkce = null;
-    await this.completePairingCode(code, pending.verifier);
+    await this.completePairingCode(resolved.code, resolved.verifier);
   }
 
-  async completePairingCode(code: string, verifier: string | null): Promise<void> {
+  async completePairingCode(code: string, verifier: string | null): Promise<boolean> {
+    const connectingNotice = new Notice('Connecting to Podwise...', 0);
+    let noticeDismissed = false;
+    const dismissConnectingNotice = () => {
+      if (noticeDismissed) return;
+      noticeDismissed = true;
+      connectingNotice.hide();
+    };
+
     try {
       const exchanged = await this.api.exchangeAuthorizationCode({
         code: code.trim(),
@@ -196,11 +207,20 @@ export default class PodwisePlugin extends Plugin {
       await this.saveSettings();
       this.resetAutoSyncTimer();
       this.refreshSettingTab();
-      new Notice('Connected to Podwise! Syncing queued exports...');
+      dismissConnectingNotice();
+      new Notice(
+        formatConnectedNotice(this.settings.connectedVaultName || this.app.vault.getName()),
+        CONNECT_SUCCESS_NOTICE_DURATION_MS,
+      );
       await this.syncNow({ notifyIfEmpty: false });
+      return true;
     } catch (error) {
+      dismissConnectingNotice();
       const message = error instanceof Error ? error.message : 'Unable to connect to Podwise.';
-      new Notice(`Podwise connection failed: ${message}`);
+      new Notice(`Podwise connection failed: ${message}`, CONNECT_ERROR_NOTICE_DURATION_MS);
+      return false;
+    } finally {
+      dismissConnectingNotice();
     }
   }
 
